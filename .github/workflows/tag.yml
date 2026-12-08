@@ -1,0 +1,60 @@
+# Tags a build on main as v<release>, e.g. v0.7.2, from version.php, once CI on that commit is green.
+# A red CI run tags nothing. Never moves an existing tag, so a push to main without a version bump tags nothing.
+# Run it by hand with a commit SHA to backfill an older build.
+name: Tag build
+
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit to tag (defaults to the tip of main)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    # A green CI run on main, started by a push or by hand; never a pull request's run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Create the tag for this build
+        run: |
+          sha=$(git rev-parse HEAD)
+          release=$(sed -nE "s/^\\\$plugin->release *= *'([^ ']+).*/\1/p" version.php)
+          version=$(sed -nE 's/^\$plugin->version *= *([0-9]+).*/\1/p' version.php)
+          if [ -z "$release" ] || [ -z "$version" ]; then
+            echo "::error::Couldn't read release or version from version.php"
+            exit 1
+          fi
+          tag="v$release"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            existing=$(git rev-parse "$tag^{commit}")
+            if [ "$existing" != "$sha" ]; then
+              echo "::warning::$tag already points at $existing; leaving it where it is"
+            else
+              echo "$tag already on this commit"
+            fi
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$tag" -m "$tag, version $version" "$sha"
+          git push origin "refs/tags/$tag"
+          echo "Created $tag on $sha"
