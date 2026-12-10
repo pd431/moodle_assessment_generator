@@ -16,6 +16,7 @@
 
 namespace tool_assessmentgen;
 
+use tool_assessmentgen\local\course_factory;
 use tool_assessmentgen\local\options;
 use tool_assessmentgen\local\planner;
 use tool_assessmentgen\local\run_manager;
@@ -81,10 +82,13 @@ final class tags_test extends \advanced_testcase {
     public function test_formative_share_and_practice_quizzes(): void {
         $this->resetAfterTest();
         $course = $this->make_course();
+        // Random streams are keyed by course. A created course's placeholder keeps the same key on every database,
+        // where a real course's id is whatever the test database hands out, so the share would move with it.
+        $fixed = course_factory::PLACEHOLDER + 1;
         $formative = $total = 0;
         foreach (range(1, 40) as $seed) {
-            $plan = (new planner(new options(['courseids' => [$course->id], 'seed' => $seed, 'minper' => 5,
-                'maxper' => 5, 'anchor' => self::ANCHOR, 'enrol' => 'never'])))->plan_course((int)$course->id, ['assign', 'quiz']);
+            $plan = (new planner(new options(['courseids' => [$fixed], 'seed' => $seed, 'minper' => 5,
+                'maxper' => 5, 'anchor' => self::ANCHOR, 'enrol' => 'never'])))->plan_course($fixed, ['assign', 'quiz']);
             foreach ($plan['assessments'] as $a) {
                 $total++;
                 $formative += $a['formative'] ? 1 : 0;

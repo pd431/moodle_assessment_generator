@@ -1,3 +1,4 @@
+# moodle-plugin-ci on MySQL and MariaDB (production is MySQL-family; PostgreSQL isn't tested).
 name: CI
 
 on: [push, pull_request, workflow_dispatch]
@@ -7,40 +8,41 @@ jobs:
     name: ${{ matrix.moodle-branch }} / PHP ${{ matrix.php }} / ${{ matrix.database }}
     runs-on: ubuntu-22.04
 
+    # One database per job: the other service's image is empty, so it doesn't start.
     services:
-      postgres:
-        image: postgres:${{ matrix.postgres }}
+      mysql:
+        image: ${{ matrix.database == 'mysqli' && format('mirror.gcr.io/library/mysql:{0}', matrix.mysql) || '' }}
         env:
-          POSTGRES_USER: postgres
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 3
-      mariadb:
-        image: mariadb:${{ matrix.mariadb }}
-        env:
-          MYSQL_USER: root
-          MYSQL_ALLOW_EMPTY_PASSWORD: true
-          MYSQL_CHARACTER_SET_SERVER: utf8mb4
-          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+          MYSQL_ALLOW_EMPTY_PASSWORD: "true"
         ports:
           - 3306:3306
-        options: --health-cmd="mariadb-admin ping" --health-interval 10s --health-timeout 5s --health-retries 3
+        # Over TCP, so the entrypoint's socket-only bootstrap server doesn't count as ready.
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval 10s --health-timeout 5s --health-retries 5
+      mariadb:
+        image: ${{ matrix.database == 'mariadb' && format('mirror.gcr.io/library/mariadb:{0}', matrix.mariadb) || '' }}
+        env:
+          MYSQL_USER: 'root'
+          MYSQL_ALLOW_EMPTY_PASSWORD: "true"
+          MYSQL_CHARACTER_SET_SERVER: "utf8mb4"
+          MYSQL_COLLATION_SERVER: "utf8mb4_unicode_ci"
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval 10s --health-timeout 5s --health-retries 3
 
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Moodle 4.5 LTS: PHP 8.1 to 8.3; MariaDB 10.6.7+, PostgreSQL 13+.
-          - { moodle-branch: MOODLE_405_STABLE, php: '8.1', database: pgsql, postgres: '16', mariadb: '10.11' }
-          - { moodle-branch: MOODLE_405_STABLE, php: '8.1', database: mariadb, postgres: '16', mariadb: '10.11' }
-          - { moodle-branch: MOODLE_405_STABLE, php: '8.3', database: pgsql, postgres: '16', mariadb: '10.11' }
-          - { moodle-branch: MOODLE_405_STABLE, php: '8.3', database: mariadb, postgres: '16', mariadb: '10.11' }
-          # Moodle 5.3: PHP 8.3 to 8.4; MariaDB 11.4+, PostgreSQL 17+.
-          - { moodle-branch: MOODLE_503_STABLE, php: '8.3', database: pgsql, postgres: '17', mariadb: '11.4' }
-          - { moodle-branch: MOODLE_503_STABLE, php: '8.3', database: mariadb, postgres: '17', mariadb: '11.4' }
-          - { moodle-branch: MOODLE_503_STABLE, php: '8.4', database: pgsql, postgres: '17', mariadb: '11.4' }
-          - { moodle-branch: MOODLE_503_STABLE, php: '8.4', database: mariadb, postgres: '17', mariadb: '11.4' }
+          # Moodle 4.5 LTS: PHP 8.1 to 8.3; MySQL 8.0+, MariaDB 10.6.7+.
+          - { moodle-branch: MOODLE_405_STABLE, php: '8.1', database: mysqli, mysql: '8.4' }
+          - { moodle-branch: MOODLE_405_STABLE, php: '8.1', database: mariadb, mariadb: '10.11' }
+          - { moodle-branch: MOODLE_405_STABLE, php: '8.3', database: mysqli, mysql: '8.4' }
+          - { moodle-branch: MOODLE_405_STABLE, php: '8.3', database: mariadb, mariadb: '10.11' }
+          # Moodle 5.3: PHP 8.3 to 8.4; MySQL 8.4+, MariaDB 11.4+.
+          - { moodle-branch: MOODLE_503_STABLE, php: '8.3', database: mysqli, mysql: '8.4' }
+          - { moodle-branch: MOODLE_503_STABLE, php: '8.3', database: mariadb, mariadb: '11.4' }
+          - { moodle-branch: MOODLE_503_STABLE, php: '8.4', database: mysqli, mysql: '8.4' }
+          - { moodle-branch: MOODLE_503_STABLE, php: '8.4', database: mariadb, mariadb: '11.4' }
 
     steps:
       - name: Check out the plugin
